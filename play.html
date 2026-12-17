@@ -82,7 +82,7 @@
         let selectedPlayerIndex = null;
         let selectedTileId = null;
         let selectedTileObj = null;
-        let gameData = { count: 5, colors: { 1: 'purple', 2: 'blue', 3: 'green', 4: 'red', 5: 'yellow' }, names: {}, difficulty: 'easy' };
+        let gameData = { count: 5, colors: { 1: 'purple', 2: 'blue', 3: 'green', 4: 'red', 5: 'yellow' }, names: {} };
 
         let playerSuccessColors = {};
         let playerFailedColor = {};
@@ -353,7 +353,6 @@
             const imgEl = document.getElementById('artworkImgDisplay');
             const qTextEl = document.getElementById('questionTextDisplay');
             const optionsArea = document.getElementById('easyOptionsArea');
-            const hardArea = document.getElementById('hardInputArea');
             const feedbackEl = document.getElementById('questionFeedback');
 
             if (feedbackEl) {
@@ -374,80 +373,41 @@
                 }
             }
 
-            const currentDifficulty = gameData.difficulty || 'easy';
+            if (optionsArea) {
+                optionsArea.classList.remove('hidden');
+                optionsArea.innerHTML = '';
 
-            if (currentDifficulty === 'easy') {
-                if (hardArea) hardArea.classList.add('hidden');
-                if (optionsArea) {
-                    optionsArea.classList.remove('hidden');
-                    optionsArea.innerHTML = '';
-
-                    let qObj;
-                    if (currentActiveCategoryKey === 'titre') {
-                        const otherTitles = ARTWORKS_DB.filter(a => a.title !== currentActiveArtwork.title).map(a => a.title);
-                        otherTitles.sort(() => Math.random() - 0.5);
-                        let choices = [currentActiveArtwork.title, otherTitles[0], otherTitles[1]];
-                        choices.sort(() => Math.random() - 0.5);
-                        qObj = { question: "Quel est le titre de cette œuvre ?", options: choices, correct: currentActiveArtwork.title };
-                    } else if (currentActiveCategoryKey === 'insolite' && currentActiveArtwork.insolite.wrong) {
-                        const obj = currentActiveArtwork.insolite;
-                        const choices = [obj.correct, ...obj.wrong];
-                        choices.sort(() => Math.random() - 0.5);
-                        qObj = { question: obj.question, options: choices, correct: obj.correct };
-                    } else {
-                        const correctVal = currentActiveArtwork[currentActiveCategoryKey].correct;
-                        let pool = ARTWORKS_DB.map(a => a[currentActiveCategoryKey].correct).filter(val => val !== correctVal);
-                        pool.sort(() => Math.random() - 0.5);
-                        let choices = [correctVal, pool[0], pool[1]];
-                        choices.sort(() => Math.random() - 0.5);
-                        qObj = { question: currentActiveArtwork[currentActiveCategoryKey].question, options: choices, correct: correctVal };
-                    }
-
-                    if (qTextEl) qTextEl.textContent = qObj.question;
-
-                    qObj.options.forEach(opt => {
-                        const optBtn = document.createElement('button');
-                        optBtn.type = 'button';
-                        optBtn.className = 'option-btn w-full text-left p-2.5 rounded-xl bg-[#1D3842] hover:bg-[#417E94] border border-[#417E94] text-xs font-semibold text-white transition shadow-sm cursor-pointer';
-                        optBtn.textContent = opt;
-                        optBtn.onclick = () => checkEasyAnswer(opt, qObj.correct);
-                        optionsArea.appendChild(optBtn);
-                    });
+                let qObj;
+                if (currentActiveCategoryKey === 'titre') {
+                    const otherTitles = ARTWORKS_DB.filter(a => a.title !== currentActiveArtwork.title).map(a => a.title);
+                    otherTitles.sort(() => Math.random() - 0.5);
+                    let choices = [currentActiveArtwork.title, otherTitles[0], otherTitles[1]];
+                    choices.sort(() => Math.random() - 0.5);
+                    qObj = { question: "Quel est le titre de cette œuvre ?", options: choices, correct: currentActiveArtwork.title };
+                } else if (currentActiveCategoryKey === 'insolite' && currentActiveArtwork.insolite.wrong) {
+                    const obj = currentActiveArtwork.insolite;
+                    const choices = [obj.correct, ...obj.wrong];
+                    choices.sort(() => Math.random() - 0.5);
+                    qObj = { question: obj.question, options: choices, correct: obj.correct };
+                } else {
+                    const correctVal = currentActiveArtwork[currentActiveCategoryKey].correct;
+                    let pool = ARTWORKS_DB.map(a => a[currentActiveCategoryKey].correct).filter(val => val !== correctVal);
+                    pool.sort(() => Math.random() - 0.5);
+                    let choices = [correctVal, pool[0], pool[1]];
+                    choices.sort(() => Math.random() - 0.5);
+                    qObj = { question: currentActiveArtwork[currentActiveCategoryKey].question, options: choices, correct: correctVal };
                 }
-            } else {
-                if (optionsArea) optionsArea.classList.add('hidden');
-                if (hardArea) {
-                    hardArea.classList.remove('hidden');
-                    let qObj;
-                    if (currentActiveCategoryKey === 'titre') {
-                        qObj = { question: "Quel est le titre de cette œuvre ?" };
-                    } else {
-                        qObj = currentActiveArtwork[currentActiveCategoryKey];
-                    }
-                    if (qTextEl) qTextEl.textContent = qObj.question;
 
-                    const selectEl = document.getElementById('hardSelectAnswer');
-                    if (selectEl) {
-                        selectEl.innerHTML = `<option value="" disabled selected>-- Choisissez parmi les 15 options --</option>`;
-                        let allOptionsPool = ARTWORKS_DB.map(a => currentActiveCategoryKey === 'titre' ? a.title : a[currentActiveCategoryKey].correct);
-                        allOptionsPool = [...new Set(allOptionsPool)];
-                        allOptionsPool.sort(() => Math.random() - 0.5);
+                if (qTextEl) qTextEl.textContent = qObj.question;
 
-                        allOptionsPool.forEach(optVal => {
-                            const optElem = document.createElement('option');
-                            optElem.value = optVal;
-                            optElem.textContent = optVal;
-                            selectEl.appendChild(optElem);
-                        });
-                        selectEl.disabled = false;
-                    }
-
-                    const submitBtn = document.getElementById('hardSubmitBtn');
-                    if (submitBtn) {
-                        submitBtn.disabled = false;
-                        submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-                    }
-                }
+                qObj.options.forEach(opt => {
+                    const optBtn = document.createElement('button');
+                    optBtn.type = 'button';
+                    optBtn.className = 'option-btn w-full text-left p-2.5 rounded-xl bg-[#1D3842] hover:bg-[#417E94] border border-[#417E94] text-xs font-semibold text-white transition shadow-sm cursor-pointer';
+                    optBtn.textContent = opt;
+                    optBtn.onclick = () => checkEasyAnswer(opt, qObj.correct);
+                    optionsArea.appendChild(optBtn);
+                });
             }
         }
 
@@ -464,13 +424,6 @@
                 btn.disabled = true;
                 btn.classList.add('opacity-60', 'cursor-not-allowed');
             });
-            const selectEl = document.getElementById('hardSelectAnswer');
-            if (selectEl) selectEl.disabled = true;
-            const submitBtn = document.getElementById('hardSubmitBtn');
-            if (submitBtn) {
-                submitBtn.disabled = true;
-                submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
-            }
         }
 
         function handleAnswerResult(isCorrect) {
@@ -520,23 +473,6 @@
 
         function checkEasyAnswer(selectedOption, correctOption) {
             handleAnswerResult(selectedOption === correctOption);
-        }
-
-        function submitHardAnswer() {
-            const selectEl = document.getElementById('hardSelectAnswer');
-            if (!selectEl) return;
-
-            const userVal = selectEl.value;
-            if (!userVal) return;
-
-            let correctVal = '';
-            if (currentActiveCategoryKey === 'titre') {
-                correctVal = currentActiveArtwork.title;
-            } else {
-                correctVal = currentActiveArtwork[currentActiveCategoryKey].correct;
-            }
-
-            handleAnswerResult(userVal === correctVal);
         }
 
         function triggerConfetti() {
@@ -875,16 +811,6 @@
 
             <!-- Easy Mode (QCM aléatoire) -->
             <div id="easyOptionsArea" class="flex flex-col gap-1.5 hidden"></div>
-
-            <!-- Hard Mode (Choix parmi les 15 options) -->
-            <div id="hardInputArea" class="flex flex-col gap-2 hidden">
-                <div class="flex flex-col gap-2">
-                    <select id="hardSelectAnswer" class="w-full bg-[#2D5766] border border-[#417E94] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-[#65C3E6]">
-                        <option value="" disabled selected>-- Choisissez parmi les 15 options --</option>
-                    </select>
-                    <button type="button" id="hardSubmitBtn" onclick="submitHardAnswer()" class="bg-[#65C3E6] hover:bg-[#417E94] text-[#1D3842] hover:text-white font-bold px-4 py-2 rounded-xl text-xs transition shadow cursor-pointer">Valider</button>
-                </div>
-            </div>
 
             <div id="questionFeedback" class="hidden"></div>
         </div>
