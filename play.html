@@ -21,6 +21,27 @@
         .popup-animate {
             animation: popIn 0.2s ease-out forwards;
         }
+        .podium-step {
+            transform-origin: bottom;
+            transform: scaleY(0);
+            animation: growUp 0.8s cubic-bezier(.2, 1.3, .4, 1) forwards;
+        }
+        @keyframes growUp { to { transform: scaleY(1); } }
+        .podium-pop {
+            opacity: 0;
+            transform: translateY(-30px) scale(.6);
+            animation: popDown .6s cubic-bezier(.3, 1.6, .5, 1) forwards;
+        }
+        @keyframes popDown { to { opacity: 1; transform: translateY(0) scale(1); } }
+        .podium-shine {
+            background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.55) 50%, transparent 70%);
+            background-size: 200% 100%;
+            animation: shine 2.5s linear infinite;
+        }
+        @keyframes shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+        .podium-float { animation: floaty 2.4s ease-in-out infinite; }
+        @keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+        .trophy-glow { filter: drop-shadow(0 0 12px #fbbf24); }
     </style>
     <script>
         function handleSpriteError(imgElem) {
@@ -71,6 +92,9 @@
 
         let gameWon = false;
         let winningPlayerIndex = null;
+        let finishOrder = [];
+        let answerHistory = [];
+        const GAME_STATE_KEY = 'bg_helper_game_state';
 
         let currentActiveArtwork = null;
         let currentActiveCategoryKey = null;
@@ -81,6 +105,7 @@
 
         function initApp() {
             loadGameData();
+            loadGameState();
             renderPlayers();
         }
 
@@ -99,6 +124,9 @@
         }
 
         function renderPlayers() {
+            updateEndGameButton();
+            renderAnswerHistory();
+            saveGameState();
             const container = document.getElementById('playersGrid');
             if (!container) return;
             container.innerHTML = '';
@@ -111,7 +139,7 @@
                 const playerName = getPlayerName(i);
 
                 const successSet = playerSuccessColors[i] || new Set();
-                const hasWon = successSet.size >= 5 || winningPlayerIndex === i;
+                const hasWon = finishOrder.includes(i);
                 const isSelected = (selectedPlayerIndex === i);
 
                 const btn = document.createElement('button');
@@ -192,7 +220,7 @@
 
             const successSet = playerSuccessColors[selectedPlayerIndex] || new Set();
             const isAlreadySuccess = selectedTileId && successSet.has(selectedTileId);
-            const isBlocked = gameWon || !selectedTileId || isAlreadySuccess || (selectedTileId === playerFailedColor[selectedPlayerIndex]);
+            const isBlocked = !selectedTileId || isAlreadySuccess || (selectedTileId === playerFailedColor[selectedPlayerIndex]);
 
             if (isBlocked) {
                 openBtn.disabled = true;
@@ -271,12 +299,7 @@
             const summaryText = document.getElementById('actionSummaryText');
             const openBtn = document.getElementById('openQuestionBtn');
 
-            if (!gameWon) {
-                prepareQuestionForTile(tile);
-            } else {
-                currentActiveArtwork = null;
-                currentActiveCategoryKey = null;
-            }
+            prepareQuestionForTile(tile);
 
             if (openBtn) {
                 openBtn.classList.remove('hidden');
@@ -291,7 +314,7 @@
         }
 
         function prepareQuestionForTile(tile) {
-            if (!tile || gameWon) return;
+            if (!tile) return;
             currentActiveCategoryKey = tile.category;
 
             const category = tile.category;
@@ -310,11 +333,12 @@
 
             askedQuestions.add(questionKey(currentActiveArtwork));
             lastAskedArtworkTitle = currentActiveArtwork.title;
+            saveGameState();
         }
 
         function openQuestionPopup() {
             const successSet = playerSuccessColors[selectedPlayerIndex] || new Set();
-            if (gameWon || !selectedTileId || successSet.has(selectedTileId) || selectedTileId === playerFailedColor[selectedPlayerIndex] || !currentActiveArtwork || !currentActiveCategoryKey) {
+            if (!selectedTileId || successSet.has(selectedTileId) || selectedTileId === playerFailedColor[selectedPlayerIndex] || !currentActiveArtwork || !currentActiveCategoryKey) {
                 updateOpenQuestionButton();
                 return;
             }
@@ -450,7 +474,6 @@
         }
 
         function handleAnswerResult(isCorrect) {
-            if (gameWon) return;
 
             const answeredPlayer = selectedPlayerIndex;
             const answeredTile = selectedTileId;
@@ -461,6 +484,14 @@
                 playerFailedColor[answeredPlayer] = null;
             }
             lastAnsweredQuestionKey = thisQuestionKey;
+
+            answerHistory.push({
+                player: answeredPlayer,
+                tile: answeredTile,
+                artwork: currentActiveArtwork ? currentActiveArtwork.title : '',
+                category: currentActiveCategoryKey,
+                correct: !!isCorrect
+            });
 
             disablePopupAnswerControls();
             const feedbackEl = document.getElementById('questionFeedback');
@@ -527,9 +558,11 @@
                 playerFailedColor[playerIdx] = null;
             }
 
-            if (playerSuccessColors[playerIdx].size >= 5) {
+            if (playerSuccessColors[playerIdx].size >= 5 && !finishOrder.includes(playerIdx)) {
+                finishOrder.push(playerIdx);
                 gameWon = true;
                 winningPlayerIndex = playerIdx;
+                launchFinishConfetti();
             }
 
             renderPlayers();
@@ -543,6 +576,236 @@
                 return;
             }
             playerFailedColor[playerIdx] = tileId;
+        }
+
+        // ===== FIN DE PARTIE & PODIUM =====
+        let podiumTimers = [];
+
+        const PODIUM_LAYOUT = {
+            1: { height: 'h-44 sm:h-56', delay: 2.0 },
+            2: { height: 'h-32 sm:h-40', delay: 1.1 },
+            3: { height: 'h-24 sm:h-28', delay: 0.4 }
+        };
+
+        function getPlayerColorObj(index) {
+            const colorId = (gameData.colors && gameData.colors[index]) || COLOR_OPTIONS[(index - 1) % COLOR_OPTIONS.length].id;
+            return COLOR_OPTIONS.find(c => c.id === colorId) || COLOR_OPTIONS[0];
+        }
+
+        function getSuccessCount(index) {
+            return (playerSuccessColors[index] || new Set()).size;
+        }
+
+        // Ceux qui ont fini, dans l'ordre d'arrivée, puis les autres par progression
+        function getPodiumRanking() {
+            const total = gameData.count || 5;
+            const rest = [];
+            for (let i = 1; i <= total; i++) {
+                if (!finishOrder.includes(i)) rest.push(i);
+            }
+            rest.sort((a, b) => (getSuccessCount(b) - getSuccessCount(a)) || (a - b));
+            return [...finishOrder, ...rest];
+        }
+
+        function updateEndGameButton() {
+            const btn = document.getElementById('endGameBtn');
+            if (!btn) return;
+            if (finishOrder.length > 0) {
+                btn.classList.remove('hidden');
+                btn.classList.add('flex');
+            } else {
+                btn.classList.add('hidden');
+                btn.classList.remove('flex');
+            }
+        }
+
+        function buildPodiumColumn(rank, playerIndex) {
+            if (playerIndex === undefined) return '<div class="flex-1 min-w-0"></div>';
+            const layout = PODIUM_LAYOUT[rank];
+            const color = getPlayerColorObj(playerIndex);
+            const name = getPlayerName(playerIndex);
+            const popDelay = layout.delay + 0.6;
+            const trophy = rank === 1 ? '<i class="fa-solid fa-trophy text-amber-300 text-2xl sm:text-3xl trophy-glow podium-float mb-1"></i>' : '';
+            return `
+                <div class="flex-1 min-w-0 flex flex-col items-center">
+                    <div class="podium-pop flex flex-col items-center mb-2" style="animation-delay:${popDelay}s">
+                        ${trophy}
+                        <span class="text-xs sm:text-sm font-extrabold text-white truncate max-w-full">${name}${rank === 1 ? ' 👑' : ''}</span>
+                        <span class="text-[10px] text-slate-300">${color.name} · ${getSuccessCount(playerIndex)}/5</span>
+                    </div>
+                    <div class="podium-step ${layout.height} w-full rounded-t-2xl ${color.bgClass} relative overflow-hidden shadow-2xl border-t-4 border-white/50 flex flex-col items-center pt-3 gap-2" style="animation-delay:${layout.delay}s">
+                        <div class="podium-shine absolute inset-0"></div>
+                        <img src="assets/${color.sprite}" alt="${color.name}" class="relative w-12 h-12 sm:w-16 sm:h-16 object-contain drop-shadow-lg ${rank === 1 ? 'podium-float' : ''}" onerror="this.style.display='none'">
+                        <span class="relative text-4xl sm:text-5xl font-black text-white drop-shadow-lg">${rank}</span>
+                    </div>
+                </div>`;
+        }
+
+        function clearPodiumTimers() {
+            podiumTimers.forEach(t => clearTimeout(t));
+            podiumTimers = [];
+        }
+
+        function launchPodiumCelebration(topPlayers) {
+            clearPodiumTimers();
+            if (typeof confetti !== 'function') return;
+            const top = topPlayers.filter(i => i !== undefined);
+            const colors = [...top.map(i => getPlayerColorObj(i).ringColor), '#fbbf24', '#ffffff'];
+
+            // Pluie continue de confettis aux couleurs du podium, depuis les deux coins
+            const endAt = Date.now() + 4500;
+            const burstSides = () => {
+                confetti({ particleCount: 6, angle: 60, spread: 65, startVelocity: 55, origin: { x: 0, y: 0.9 }, colors, shapes: ['square', 'circle'], ticks: 220 });
+                confetti({ particleCount: 6, angle: 120, spread: 65, startVelocity: 55, origin: { x: 1, y: 0.9 }, colors, shapes: ['square', 'circle'], ticks: 220 });
+                if (Date.now() < endAt) podiumTimers.push(setTimeout(burstSides, 120));
+            };
+            burstSides();
+
+            // Feux d'artifice à la couleur de chaque joueur, au-dessus de sa marche
+            const spots = [
+                { player: topPlayers[0], x: 0.5, ms: 2800 },
+                { player: topPlayers[1], x: 0.25, ms: 3300 },
+                { player: topPlayers[2], x: 0.75, ms: 4000 }
+            ];
+            spots.forEach(spot => {
+                if (spot.player === undefined) return;
+                const c = getPlayerColorObj(spot.player).ringColor;
+                podiumTimers.push(setTimeout(() => {
+                    confetti({ particleCount: 120, spread: 100, startVelocity: 45, origin: { x: spot.x, y: 0.5 }, colors: [c, '#ffffff', '#fbbf24'], shapes: ['star', 'circle'], scalar: 1.2 });
+                }, spot.ms));
+            });
+        }
+
+        function showPodium() {
+            if (finishOrder.length === 0) return;
+            const modal = document.getElementById('podiumModal');
+            const stage = document.getElementById('podiumStage');
+            const others = document.getElementById('podiumOthers');
+            if (!modal || !stage) return;
+
+            const ranking = getPodiumRanking();
+            const [first, second, third] = ranking;
+
+            // Ordre visuel : 2e à gauche, 1re au centre, 3e à droite
+            stage.innerHTML = `
+                ${buildPodiumColumn(2, second)}
+                ${buildPodiumColumn(1, first)}
+                ${buildPodiumColumn(3, third)}`;
+
+            if (others) {
+                others.innerHTML = ranking.slice(3).map((idx, k) =>
+                    `<span class="px-2 py-0.5 rounded-full bg-[#2D5766] border border-[#417E94] text-[11px] text-white">${k + 4}. ${getPlayerName(idx)} (${getSuccessCount(idx)}/5)</span>`
+                ).join('');
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            launchPodiumCelebration([first, second, third]);
+        }
+
+        function closePodium() {
+            clearPodiumTimers();
+            if (typeof confetti === 'function' && confetti.reset) confetti.reset();
+            const modal = document.getElementById('podiumModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        // ===== SAUVEGARDE DE LA PARTIE (survit au rechargement de la page) =====
+        function saveGameState() {
+            try {
+                const state = {
+                    playerSuccessColors: Object.fromEntries(Object.entries(playerSuccessColors).map(([k, v]) => [k, [...v]])),
+                    playerFailedColor,
+                    lastAnsweredQuestionKey,
+                    askedQuestions: [...askedQuestions],
+                    lastAskedArtworkTitle,
+                    gameWon,
+                    winningPlayerIndex,
+                    finishOrder,
+                    answerHistory
+                };
+                localStorage.setItem(GAME_STATE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.warn('Sauvegarde de la partie impossible', e);
+            }
+        }
+
+        function loadGameState() {
+            const raw = localStorage.getItem(GAME_STATE_KEY);
+            if (!raw) return;
+            try {
+                const st = JSON.parse(raw);
+                playerSuccessColors = {};
+                Object.entries(st.playerSuccessColors || {}).forEach(([k, v]) => {
+                    playerSuccessColors[k] = new Set(v);
+                });
+                playerFailedColor = st.playerFailedColor || {};
+                lastAnsweredQuestionKey = st.lastAnsweredQuestionKey ?? null;
+                askedQuestions = new Set(st.askedQuestions || []);
+                lastAskedArtworkTitle = st.lastAskedArtworkTitle ?? null;
+                gameWon = !!st.gameWon;
+                winningPlayerIndex = st.winningPlayerIndex ?? null;
+                finishOrder = st.finishOrder || [];
+                answerHistory = st.answerHistory || [];
+            } catch (e) {
+                console.warn('Partie sauvegardée illisible, nouvelle partie', e);
+            }
+        }
+
+        function renderAnswerHistory() {
+            const box = document.getElementById('answerHistory');
+            if (!box) return;
+            if (answerHistory.length === 0) {
+                box.innerHTML = '';
+                return;
+            }
+            const rows = answerHistory.slice(-8).reverse().map(h => {
+                const tile = COLOR_OPTIONS.find(c => c.id === h.tile);
+                const tileName = tile ? tile.name : h.tile;
+                return `
+                    <div class="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg bg-[#1D3842]/70 border border-[#417E94]/50">
+                        <span class="truncate text-slate-200"><span class="font-bold text-white">${getPlayerName(h.player)}</span> · ${tileName} · ${h.artwork}</span>
+                        <span class="shrink-0 font-bold ${h.correct ? 'text-emerald-300' : 'text-rose-300'}">${h.correct ? '✓' : '✗'}</span>
+                    </div>`;
+            }).join('');
+            box.innerHTML = `<div class="text-[10px] uppercase tracking-wider text-slate-300 font-bold">Dernières réponses</div>${rows}`;
+        }
+
+        // Petit feu d'artifice quand un joueur termine ses 5 couleurs (pendant la partie)
+        function launchFinishConfetti() {
+            if (typeof confetti !== 'function') return;
+            const colors = ['#fbbf24', '#65C3E6', '#f472b6', '#34d399', '#a78bfa', '#ffffff'];
+            confetti({ particleCount: 120, spread: 90, startVelocity: 45, origin: { x: 0.5, y: 0.5 }, colors, shapes: ['star', 'circle'], scalar: 1.1 });
+        }
+
+        // Relance une partie : remet à zéro les scores, les cases et l'historique, en gardant les joueurs
+        function restartGame() {
+            closePodium();
+
+            playerSuccessColors = {};
+            playerFailedColor = {};
+            lastAnsweredQuestionKey = null;
+            askedQuestions = new Set();
+            lastAskedArtworkTitle = null;
+            gameWon = false;
+            winningPlayerIndex = null;
+            finishOrder = [];
+            answerHistory = [];
+            selectedPlayerIndex = null;
+
+            deselectColor();
+            closeQuestionPopup();
+
+            const caseSection = document.getElementById('quelleCaseSection');
+            if (caseSection) {
+                caseSection.classList.add('hidden');
+                caseSection.classList.remove('flex');
+            }
+
+            renderPlayers();
         }
 
         window.addEventListener('DOMContentLoaded', initApp);
@@ -561,6 +824,10 @@
                 <span class="text-[10px] text-slate-300">Premier à tout faire juste gagne !</span>
             </div>
             <div id="playersGrid" class="grid grid-cols-5 gap-1 sm:gap-1.5 w-full"></div>
+            <button type="button" id="endGameBtn" onclick="showPodium()" class="hidden mt-2 w-full items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#1D3842] font-extrabold text-xs sm:text-sm shadow-lg transition cursor-pointer">
+                <i class="fa-solid fa-flag-checkered"></i> Terminer la partie
+            </button>
+            <div id="answerHistory" class="flex flex-col gap-1 mt-2"></div>
         </section>
 
         <!-- SECTION 2: QUELLE CASE ? -->
@@ -620,6 +887,19 @@
             </div>
 
             <div id="questionFeedback" class="hidden"></div>
+        </div>
+    </div>
+
+    <!-- PODIUM DE FIN DE PARTIE -->
+    <div id="podiumModal" class="hidden fixed inset-0 z-[60] items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-xs overflow-y-auto">
+        <div class="podium-pop w-full max-w-md flex flex-col items-center gap-4 py-4">
+            <div class="flex flex-col items-center gap-1">
+                <i class="fa-solid fa-trophy text-amber-300 text-4xl trophy-glow podium-float"></i>
+                <h2 class="text-xl sm:text-2xl font-black tracking-wide bg-gradient-to-r from-amber-200 via-white to-amber-200 bg-clip-text text-transparent">Podium final</h2>
+            </div>
+            <div id="podiumStage" class="w-full flex items-end justify-center gap-2 sm:gap-3 px-2"></div>
+            <div id="podiumOthers" class="flex flex-wrap justify-center gap-1.5"></div>
+            <button type="button" onclick="restartGame()" class="mt-2 w-full max-w-xs py-2.5 rounded-xl bg-[#65C3E6] hover:bg-[#417E94] text-[#1D3842] hover:text-white font-extrabold text-xs sm:text-sm shadow-lg transition cursor-pointer">Rejouer</button>
         </div>
     </div>
 
