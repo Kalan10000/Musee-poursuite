@@ -66,7 +66,8 @@
         let playerSuccessColors = {};
         let playerFailedColor = {};
         let lastAnsweredQuestionKey = null;
-        let recentArtworksHistory = [];
+        let askedQuestions = new Set();
+        let lastAskedArtworkTitle = null;
 
         let gameWon = false;
         let winningPlayerIndex = null;
@@ -293,18 +294,22 @@
             if (!tile || gameWon) return;
             currentActiveCategoryKey = tile.category;
 
-            let availableArtworks = ARTWORKS_DB.filter(a => !recentArtworksHistory.includes(a.title));
+            const category = tile.category;
+            const questionKey = (a) => `${a.title}::${category}`;
+
+            let availableArtworks = ARTWORKS_DB.filter(a => !askedQuestions.has(questionKey(a)));
             if (availableArtworks.length === 0) {
-                recentArtworksHistory = [];
-                availableArtworks = ARTWORKS_DB;
+                // Toutes les questions de cette catégorie ont été posées : on repart de zéro
+                ARTWORKS_DB.forEach(a => askedQuestions.delete(questionKey(a)));
+                availableArtworks = ARTWORKS_DB.filter(a => a.title !== lastAskedArtworkTitle);
+                if (availableArtworks.length === 0) availableArtworks = ARTWORKS_DB;
             }
+
             const randomIndex = Math.floor(Math.random() * availableArtworks.length);
             currentActiveArtwork = availableArtworks[randomIndex];
 
-            recentArtworksHistory.push(currentActiveArtwork.title);
-            if (recentArtworksHistory.length > 5) {
-                recentArtworksHistory.shift();
-            }
+            askedQuestions.add(questionKey(currentActiveArtwork));
+            lastAskedArtworkTitle = currentActiveArtwork.title;
         }
 
         function openQuestionPopup() {
